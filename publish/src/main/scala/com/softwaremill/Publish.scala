@@ -30,13 +30,19 @@ trait Publish {
 
   /** Prepares a release: updates the docs, commits the changes, tags the commit and pushes the changes.
     *
-    * Usage: `release [version] [--push]`. When the version is missing, asks for it. Without `--push`, asks before pushing.
-    * `sbt "release 1.2.3 --push"` runs non-interactively.
+    * Usage: `release [version] [--push | --no-push]`. When the version is missing, asks for it. Without `--push` or `--no-push`, asks
+    * whether to push. With `--no-push`, the commit and tag are left to push manually. `sbt "release 1.2.3 --push"` runs non-interactively.
     */
-  private val releaseCommand = Command.args("release", "[version] [--push]") { (state, args) =>
+  private val releaseCommand = Command.args("release", "[version] [--push | --no-push]") { (state, args) =>
     val (flags, positional) = args.partition(_.startsWith("--"))
-    val unknown = flags.filterNot(_ == PushFlag) ++ positional.drop(1)
+    val unknown = flags.filterNot(Set(PushFlag, NoPushFlag)) ++ positional.drop(1)
     if (unknown.nonEmpty) sys.error(s"Aborting, unknown arguments: ${unknown.mkString(" ")}")
+    val push = (flags.contains(PushFlag), flags.contains(NoPushFlag)) match {
+      case (true, true)  => sys.error(s"Aborting, $PushFlag and $NoPushFlag can't be used together")
+      case (true, false) => Some(true)
+      case (false, true) => Some(false)
+      case _             => None
+    }
 
     var s = state
     s.log.info("Current version:")
@@ -61,11 +67,14 @@ trait Publish {
     s.log.info(s"Tagging release as: $tag")
     s = processCommandOrThrow(s"git tag $tag", s)
 
-    s = pushChanges(s, push = flags.contains(PushFlag))
-    s
+    push match {
+      case Some(false) => s.log.info(s"Not pushing; to publish the release, run: git push && git push origin $tag"); s
+      case _           => pushChanges(s, push.contains(true))
+    }
   }
 
   private val PushFlag = "--push"
+  private val NoPushFlag = "--no-push"
 
   private def readNextVersion(): String =
     TerminalReader.readLine("Release version: ") match {
