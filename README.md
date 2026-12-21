@@ -64,7 +64,8 @@ The release process is broken into two steps:
 1. *local*: `sbt release`. This sbt command prepares the next release: asks about the version, updates the version
    in the docs & readme, commits the changes and finally asks the user to push the changes. Your `README.md`, 
    `docs` and `doc` directory will be parsed for `"[organization]" %(%) "artifactId" % "someVersion"` and that 
-   version value will be bumped.
+   version value will be bumped. To run it non-interactively, pass the version, and `--push` to push without asking:
+   `sbt "release 1.2.3 --push"`.
 2. *remote*: `sbt ci-release`. This sbt command should be run on GH actions, triggered when a new tag is pushed. It
    publishes the artifacts to sonatype, and invokes repository release.
    

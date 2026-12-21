@@ -28,11 +28,20 @@ trait Publish {
 
   val updateDocs = taskKey[Seq[File]]("Update docs during a release")
 
-  private val releaseCommand = Command.command("release") { state =>
+  /** Prepares a release: updates the docs, commits the changes, tags the commit and pushes the changes.
+    *
+    * Usage: `release [version] [--push]`. When the version is missing, asks for it. Without `--push`, asks before pushing.
+    * `sbt "release 1.2.3 --push"` runs non-interactively.
+    */
+  private val releaseCommand = Command.args("release", "[version] [--push]") { (state, args) =>
+    val (flags, positional) = args.partition(_.startsWith("--"))
+    val unknown = flags.filterNot(_ == PushFlag) ++ positional.drop(1)
+    if (unknown.nonEmpty) sys.error(s"Aborting, unknown arguments: ${unknown.mkString(" ")}")
+
     var s = state
     s.log.info("Current version:")
     s = processCommandOrThrow("version", s)
-    val version = readNextVersion()
+    val version = positional.headOption.getOrElse(readNextVersion())
 
     val tagPrefix = Project.extract(s).getOpt(ThisBuild / dynverTagPrefix).getOrElse("v")
     val tag = tagPrefix + version
@@ -52,9 +61,11 @@ trait Publish {
     s.log.info(s"Tagging release as: $tag")
     s = processCommandOrThrow(s"git tag $tag", s)
 
-    s = pushChanges(s)
+    s = pushChanges(s, push = flags.contains(PushFlag))
     s
   }
+
+  private val PushFlag = "--push"
 
   private def readNextVersion(): String =
     TerminalReader.readLine("Release version: ") match {
@@ -68,13 +79,11 @@ trait Publish {
       processCommandOrThrow(s"git add ${f.getAbsolutePath}", s)
     }
 
-  private def pushChanges(state: State): State =
-    TerminalReader.readLine("Push changes? [y/n] ") match {
-      case Some("y") =>
-        val state2 = processCommandOrThrow(s"git push", state)
-        processCommandOrThrow(s"git push --tags", state2)
-      case _ => sys.error("Aborting, not pushing changes"); state
-    }
+  private def pushChanges(state: State, push: Boolean): State =
+    if (push || TerminalReader.readLine("Push changes? [y/n] ").contains("y")) {
+      val state2 = processCommandOrThrow(s"git push", state)
+      processCommandOrThrow(s"git push --tags", state2)
+    } else sys.error("Aborting, not pushing changes")
 
   private def processCommandOrThrow(command: String, state: State): State =
     Command.process(command, state, msg => throw new RuntimeException(msg))
